@@ -1,0 +1,18 @@
+{
+  "scope": "commercial",
+  "timezone": "Europe/Moscow",
+  "mailbox": "control@company.example",
+  "auditor": ["audit@tedo.example"],
+  "bank": ["bank@sber.example"],
+  "employees": ["staff@company.example"],
+  "trusted_offline": false,
+  "folders": ["Inbox", "Sent"],
+  "sent_folders": ["Sent"],
+  "folder_ids": {"Inbox":"inbox", "Sent":"sentitems"},
+  "graph":"https://graph.microsoft.com/v1.0",
+  "sync_seconds":300,
+  "context":32768,
+  "reserve":4096,
+  "max_bytes":60000,
+  "vision":false
+}

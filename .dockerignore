@@ -1,0 +1,13 @@
+**
+!requirements.txt
+!requirements.lock
+!alembic.ini
+!migrations/
+!migrations/**
+!app/
+!app/**
+!fixture/
+!fixture/**
+**/__pycache__/
+**/*.pyc
+**/.env*

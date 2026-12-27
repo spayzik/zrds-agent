@@ -1,0 +1,74 @@
+name: zrds-server
+x-base: &base
+  image: zrds-server:local
+  build: .
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: [/tmp:size=256m]
+  mem_limit: 1g
+  depends_on:
+    db: {condition: service_healthy}
+x-config: &config
+  ZRDS_PROFILE: ${ZRDS_PROFILE:?use ./zrds}
+  DATABASE_URL: postgresql://zrds:${PG_PASSWORD:?use ./zrds}@db/zrds
+x-host: &host
+  <<: *config
+  DATABASE_URL: postgresql://zrds:${PG_PASSWORD}@127.0.0.1:${ZRDS_DB_PORT}/zrds
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: zrds
+      POSTGRES_PASSWORD: ${PG_PASSWORD}
+    ports: ["127.0.0.1:${ZRDS_DB_PORT}:5432"]
+    volumes: [store:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "zrds"]
+      interval: 2s
+      retries: 30
+  migrate:
+    <<: *base
+    environment: *config
+    command: alembic upgrade head
+  api:
+    <<: *base
+    restart: unless-stopped
+    environment:
+      <<: *config
+      ZRDS_USERS: ${ZRDS_USERS:?use ./zrds}
+      ZRDS_URL: ${ZRDS_URL}
+    ports: ["127.0.0.1:${ZRDS_PORT}:7310"]
+    command: uvicorn app.api:app --host 0.0.0.0 --port 7310 --no-access-log
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket;socket.create_connection(('127.0.0.1',7310),timeout=4).close()"]
+      interval: 10s
+      start_period: 5s
+  worker:
+    <<: *base
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      <<: *host
+      ZRDS_QWEN: enabled
+      LLM_API_KEY: ${LLM_API_KEY:-}
+    command: python -m app.worker serve
+  sync:
+    <<: *base
+    profiles: [exchange]
+    environment:
+      <<: *config
+      EXCHANGE_TOKEN: ${EXCHANGE_TOKEN:-}
+      ZRDS_EXCHANGE: enabled
+    command: python -m app.worker sync
+    restart: unless-stopped
+  scanner:
+    profiles: [av]
+    image: clamav/clamav:stable
+    ports: ["127.0.0.1:${CLAMD_PORT}:3310"]
+    restart: unless-stopped
+    volumes: [av-data:/var/lib/clamav]
+volumes:
+  store: {}
+  av-data: {}

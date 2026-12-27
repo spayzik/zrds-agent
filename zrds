@@ -1,0 +1,305 @@
+#!/usr/bin/env python3
+"""Bootstrap a standalone Linux deployment. Only stdlib is required on the host."""
+
+import base64
+import getpass
+import hashlib
+import json
+import os
+import secrets
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+os.chdir(ROOT)
+os.umask(0o077)
+HOME = ROOT / ".zrds"
+ENV = HOME / "server.env"
+CONFIG = HOME / "profile.json"
+PASSWORDS = HOME / "passwords.json"
+
+
+def init():
+    HOME.mkdir(exist_ok=True, mode=0o700)
+    if not CONFIG.exists():
+        CONFIG.write_bytes((ROOT / "scripts/server-profile.json").read_bytes())
+    if not PASSWORDS.exists():
+        PASSWORDS.write_text(
+            json.dumps(
+                {u: secrets.token_urlsafe(36) for u in ["observer", "reviewer"]},
+                indent=2,
+            )
+            + "\n"
+        )
+    if not ENV.exists():
+        ENV.write_text(
+            """# One literal value per line. No shell expansion or quotes.
+LLM_BASE_URL=http://127.0.0.1:8000/v1
+LLM_MODEL=
+LLM_API_KEY=
+LLM_TIMEOUT=120
+LLM_NON_THINKING=true
+ZRDS_PORT=7311
+ZRDS_DB_PORT=55437
+ZRDS_URL=
+CLAMD_PORT=3311
+EXCHANGE_TOKEN=
+PG_PASSWORD="""
+            + secrets.token_hex(32)
+            + "\n"
+        )
+    print("Локальные настройки в .zrds/ · не добавляйте их в Git", flush=True)
+
+
+def settings():
+    values = {}
+    for line in ENV.read_text().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        k, v = line.split("=", 1)
+        values[k] = os.getenv(k, v)
+    return values
+
+
+def save(values):
+    lines = []
+    for line in ENV.read_text().splitlines():
+        k = line.partition("=")[0]
+        if k in values:
+            line = k + "=" + values[k]
+        lines.append(line)
+    ENV.write_text("\n".join(lines) + "\n")
+
+
+def environment():
+    vals = settings()
+    p = json.loads(CONFIG.read_text())
+    if not p.get("scope") or p["scope"] == "demo":
+        raise SystemExit("Задайте отдельную область scope")
+    for field in ("ZRDS_PORT", "ZRDS_DB_PORT", "CLAMD_PORT"):
+        if not 0 < int(vals[field]) <= 65535:
+            raise SystemExit("Неверный порт " + field)
+    if not vals["PG_PASSWORD"].isalnum():
+        raise SystemExit("PG_PASSWORD должен состоять из букв и цифр")
+    p.update(
+        demo=False,
+        network=True,
+        outbound=False,
+        model=vals["LLM_MODEL"],
+        endpoint=vals["LLM_BASE_URL"],
+        timeout=int(vals["LLM_TIMEOUT"]),
+        non_thinking=vals["LLM_NON_THINKING"].lower() == "true",
+        allow_local_http=True,
+        scanner="clamd",
+        clamd_port=int(vals["CLAMD_PORT"]),
+    )
+    vals["ZRDS_URL"] = vals["ZRDS_URL"] or "http://127.0.0.1:" + vals["ZRDS_PORT"]
+    vals["ZRDS_PROFILE"] = json.dumps(p, ensure_ascii=False)
+    vals["ZRDS_USERS"] = json.dumps(
+        {
+            hashlib.sha256(secret.encode()).hexdigest(): dict(
+                scope=p["scope"],
+                name=user,
+                rights=["view", "export"] + (["review"] if user == "reviewer" else []),
+            )
+            for user, secret in json.loads(PASSWORDS.read_text()).items()
+        }
+    )
+    return dict(os.environ, **vals)
+
+
+def compose_cmd(*args):
+    cmd = [
+        "docker",
+        "compose",
+        "-p",
+        "zrds-server",
+        "--env-file",
+        "/dev/null",
+        "-f",
+        "compose.server.yaml",
+    ]
+    if os.getenv("ZRDS_CLOUD") == "1":
+        cmd.extend(["-f", "compose.cloud.yaml"])
+    return [*cmd, *args]
+
+
+def compose(*args):
+    subprocess.run(compose_cmd(*args), env=environment(), check=True)
+
+
+def transfer(mail, folders):
+    with subprocess.Popen(
+        compose_cmd("exec", "-T", "worker", "python", "-m", "app.receive"),
+        stdin=subprocess.PIPE,
+        env=environment(),
+    ) as proc:
+
+        def header(item):
+            proc.stdin.write(json.dumps(item).encode() + b"\n")
+
+        for folder in folders:
+            path = (mail / folder).resolve()
+            if mail not in path.parents:
+                raise SystemExit("Папка вне каталога импорта")
+            header(dict(folder=folder, available=path.is_dir()))
+            if not path.is_dir():
+                continue
+            for file in sorted(path.rglob("*")):
+                if (
+                    file.suffix.lower() != ".eml"
+                    or file.is_symlink()
+                    or not file.is_file()
+                    or path not in file.resolve().parents
+                ):
+                    continue
+                raw = file.read_bytes()
+                if not raw:
+                    raise SystemExit("Обнаружен пустой EML. Проверьте каталог.")
+                header(dict(path=str(file.relative_to(mail)), size=len(raw)))
+                proc.stdin.write(raw)
+            header(None)
+        proc.stdin.close()
+        if proc.wait():
+            raise SystemExit("Ошибка загрузки EML")
+    print("Импорт зарегистрирован. Прогресс доступен в журнале обработки.")
+
+
+def probe(action):
+    compose(
+        "run", "--rm", "--no-deps", "-T", "worker", "python", "-m", "app.llm", action
+    )
+
+
+def run():
+    action = sys.argv[1] if len(sys.argv) > 1 else "help"
+    if (
+        action
+        not in "install init build models check up ps stop logs av import sync sync-stop backup".split()
+    ):
+        print(
+            "./zrds install | init | build | models | check | up | ps | stop | logs | av | import DIR | sync | sync-stop | backup FILE"
+        )
+        return
+    if action in ["init", "install"]:
+        init()
+    if action == "init":
+        return
+    if not ENV.exists():
+        raise SystemExit("Сначала ./zrds init")
+    if action in ("install", "build", "up"):
+        compose("build", "api")
+    if action == "build":
+        return
+    if action == "install" and not settings()["LLM_MODEL"]:
+        if not sys.stdin.isatty():
+            raise SystemExit(
+                "Задайте LLM_MODEL в .zrds/server.env и повторите ./zrds up"
+            )
+        url = settings()["LLM_BASE_URL"]
+        url = input("Адрес vLLM [" + url + "]: ").strip() or url
+        password = getpass.getpass("Ключ vLLM (Enter — оставить текущий или пустой): ")
+        save(dict(LLM_BASE_URL=url, LLM_API_KEY=password or settings()["LLM_API_KEY"]))
+        probe("models")
+        model = input("Введите точный ID модели из списка: ").strip()
+        if not model:
+            raise SystemExit("Имя модели обязательно")
+        save(dict(LLM_MODEL=model))
+    if action in ("models", "check"):
+        return probe(action)
+    if action in ("up", "install"):
+        probe("check")
+        compose("up", "-d", "--wait", "db")
+        compose("stop", "worker", "api")
+        compose("run", "--rm", "--no-deps", "-T", "migrate")
+        compose("up", "-d", "--wait", "api", "worker")
+        values = settings()
+        password = json.loads(PASSWORDS.read_text())["observer"]
+        auth = base64.b64encode(("observer:" + password).encode()).decode()
+        url = "http://127.0.0.1:" + values["ZRDS_PORT"]
+        req = urllib.request.Request(
+            url + "/api/snapshots", headers={"Authorization": "Basic " + auth}
+        )
+        client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        for _ in range(30):
+            with client.open(req, timeout=5) as r:
+                if json.load(r)["list"]:
+                    break
+            time.sleep(1)
+        else:
+            raise SystemExit("Срез ещё не готов. Проверьте ./zrds logs")
+        print("ЗРДС работает · " + url + " · пароли в .zrds/passwords.json")
+        return
+    if action == "backup":
+        if len(sys.argv) != 3:
+            raise SystemExit("./zrds backup /path/to/backup.dump")
+        dest = Path(sys.argv[2]).resolve()
+        if ROOT in dest.parents:
+            raise SystemExit("Храните копию вне Git-репозитория")
+        with dest.open("xb") as out:
+            subprocess.run(
+                compose_cmd("exec", "-T", "db", "pg_dump", "-Fc", "-U", "zrds", "zrds"),
+                env=environment(),
+                stdout=out,
+                check=True,
+            )
+        print("Копия сохранена", dest)
+        return
+    if action == "ps":
+        return compose("--profile", "*", "ps")
+    if action == "stop":
+        return compose("--profile", "*", "stop")
+    if action == "logs":
+        return compose("--profile", "*", "logs", "--tail", "80")
+    if action == "av":
+        compose(
+            "--profile", "av", "up", "-d", "--wait", "--wait-timeout", "600", "scanner"
+        )
+        return av_check()
+    if action == "sync-stop":
+        return compose("--profile", "exchange", "stop", "sync")
+    if action in ("sync", "import"):
+        p = json.loads(CONFIG.read_text())
+        if not p.get("mailbox") or p["mailbox"].endswith(".example"):
+            raise SystemExit(
+                "Заполните mailbox и адреса ролей в .zrds/profile.json, затем ./zrds up"
+            )
+        if action == "import" and not p.get("trusted_offline"):
+            raise SystemExit(
+                "Для доверенного экспорта EML включите trusted_offline в .zrds/profile.json и выполните ./zrds up"
+            )
+        if action == "sync" and not settings()["EXCHANGE_TOKEN"]:
+            raise SystemExit("Задайте EXCHANGE_TOKEN")
+        probe("check")
+        av_check()
+        if action == "sync":
+            return compose("--profile", "exchange", "up", "-d", "sync")
+        if len(sys.argv) != 3:
+            raise SystemExit("./zrds import /путь/к/почте")
+        mail = Path(sys.argv[2]).resolve(strict=True)
+        if not any((mail / f).is_dir() for f in p["folders"]):
+            raise SystemExit("Не найдены папки профиля")
+        transfer(mail, p["folders"])
+
+
+def av_check():
+    compose(
+        "exec",
+        "-T",
+        "worker",
+        "python",
+        "-c",
+        "from app.scanner import command;from app.db import cfg;command(cfg['clamd_port']);print('ClamAV OK')",
+    )
+
+
+if __name__ == "__main__":
+    try:
+        run()
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode)
+    except KeyboardInterrupt:
+        sys.exit(130)

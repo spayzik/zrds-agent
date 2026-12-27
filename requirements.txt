@@ -1,0 +1,13 @@
+fastapi
+uvicorn
+psycopg[binary]
+alembic
+openpyxl
+xlsxwriter
+PyMuPDF
+pillow
+extract-msg
+beautifulsoup4
+defusedxml
+httpx
+python-dateutil

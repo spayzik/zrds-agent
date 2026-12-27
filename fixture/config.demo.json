@@ -1,0 +1,25 @@
+{
+  "demo": true,
+  "network": false,
+  "outbound": false,
+  "as_of": "2026-12-15T09:00:00+03:00",
+  "timezone": "Europe/Moscow",
+  "demo_only_zrds_ids": "A-001..A-006",
+  "auditor": [
+    "audit1@tedo.example",
+    "audit2@tedo.example"
+  ],
+  "bank": [
+    "bank@sber.example"
+  ],
+  "employees": [
+    "staff1@company.example",
+    "staff2@company.example",
+    "staff3@company.example"
+  ],
+  "mailbox": "control@company.example",
+  "folders": [
+    "Inbox",
+    "Sent"
+  ]
+}

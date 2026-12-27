@@ -1,0 +1,12 @@
+.env
+__pycache__/
+.*cache/
+*.pyc
+artifacts/
+.env.*
+!.env.example
+.zrds/
+*.dump
+*.pem
+*.key
+mail/

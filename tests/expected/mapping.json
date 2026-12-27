@@ -1,0 +1,145 @@
+[
+  {
+    "path": "Inbox/M-001.eml",
+    "source": "M-001",
+    "events": [
+      "E-001",
+      "E-002",
+      "E-003"
+    ]
+  },
+  {
+    "path": "Inbox/M-002.eml",
+    "source": "M-002",
+    "events": [
+      "E-004",
+      "E-005",
+      "E-006"
+    ]
+  },
+  {
+    "path": "Inbox/M-003.eml",
+    "source": "M-003",
+    "events": [
+      "E-007",
+      "E-008"
+    ]
+  },
+  {
+    "path": "Sent/M-004.eml",
+    "source": "M-004",
+    "events": [
+      "E-009"
+    ]
+  },
+  {
+    "path": "Inbox/M-005.eml",
+    "source": "M-005",
+    "events": [
+      "E-010",
+      "E-011",
+      "E-012"
+    ]
+  },
+  {
+    "path": "Inbox/M-006.eml",
+    "source": "M-006",
+    "events": [
+      "E-013",
+      "E-014"
+    ]
+  },
+  {
+    "path": "Inbox/M-007.eml",
+    "source": "M-007",
+    "events": [
+      "E-015"
+    ]
+  },
+  {
+    "path": "Sent/M-008.eml",
+    "source": "M-008",
+    "events": [
+      "E-016"
+    ]
+  },
+  {
+    "path": "Sent/M-009.eml",
+    "source": "M-009",
+    "events": [
+      "E-017",
+      "E-018"
+    ]
+  },
+  {
+    "path": "Sent/M-010.eml",
+    "source": "M-010",
+    "events": [
+      "E-019",
+      "E-020"
+    ]
+  },
+  {
+    "path": "Inbox/M-011.eml",
+    "source": "M-011",
+    "events": [
+      "E-021"
+    ]
+  },
+  {
+    "path": "Inbox/M-012.eml",
+    "source": "M-012",
+    "events": [
+      "E-022"
+    ]
+  },
+  {
+    "path": "Inbox/M-013.eml",
+    "source": "M-013",
+    "events": [
+      "E-023"
+    ]
+  },
+  {
+    "path": "Sent/M-014.eml",
+    "source": "M-014",
+    "events": [
+      "E-024"
+    ]
+  },
+  {
+    "path": "Inbox/M-015.eml",
+    "source": "M-015",
+    "events": [
+      "E-025"
+    ]
+  },
+  {
+    "path": "Sent/M-016.eml",
+    "source": "M-016",
+    "events": [
+      "E-026"
+    ]
+  },
+  {
+    "path": "Inbox/M-017.eml",
+    "source": "M-017",
+    "events": [
+      "E-027"
+    ]
+  },
+  {
+    "path": "Inbox/M-018.eml",
+    "source": "M-018",
+    "events": [
+      "E-028"
+    ]
+  },
+  {
+    "path": "Inbox/M-019.eml",
+    "source": "M-019",
+    "events": [
+      "E-029"
+    ]
+  }
+]

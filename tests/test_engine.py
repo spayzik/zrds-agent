@@ -118,3 +118,22 @@ def test_T02_T05_attribution_no_semantic_filter():
     )[0]
     with pytest.raises(Overflow):
         ask(None, "f", b"{}", lambda _: json.loads("{"))
+
+
+def test_id_is_not_joined_to_digits_in_neighboring_fields():
+    event = dict(
+        kind="request",
+        ref=None,
+        z=[A],
+        summary="Проверить расчёт",
+        proof=[["part", "123"]],
+    )
+    part = dict(id="part", role="auditor", text="123", subject=A, file="456.txt")
+    result = dict(events=[event], issues=[])
+    valid, issues = validate(result, [part], [])
+    assert not issues and valid[0]["z"] == [A]
+    for subject in [A + "9", "АК26-", "9" + A]:
+        rejected, issues = validate(
+            result, [dict(part, subject=subject, file="016992.pdf")], []
+        )
+        assert issues and rejected[0]["z"] == []

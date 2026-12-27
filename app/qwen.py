@@ -84,10 +84,18 @@ def encode(x):
     return json.dumps(x, ensure_ascii=False, separators=(",", ":")).encode()
 
 
+def canonical_dashes(value):
+    return value.upper().replace("–", "-").replace("‑", "-").replace("—", "-")
+
+
 def norm(z):
-    return re.sub(
-        r"\s+", "", z.upper().replace("–", "-").replace("‑", "-").replace("—", "-")
-    )
+    return re.sub(r"\s+", "", canonical_dashes(z))
+
+
+def contains_id(text, z):
+    # Avoid merging evidence from independent fields, rows or parts.
+    token = r"[^\S\r\n]*".join(re.escape(ch) for ch in z)
+    return bool(re.search(r"(?<!\d)" + token + r"(?!\d)", canonical_dashes(text)))
 
 
 def valid_id(z):
@@ -225,10 +233,7 @@ def validate(result, parts, candidates):
         if candidate and not ids and len(allowed) == 1:
             ids = allowed
         for z in ids:
-            if not valid_id(z) or (
-                z not in allowed
-                and not re.search(r"(?<!\d)" + re.escape(z) + r"(?!\d)", norm(basis))
-            ):
+            if not valid_id(z) or (z not in allowed and not contains_id(basis, z)):
                 flag("Нет основания для ID " + z)
             if allowed and z not in allowed:
                 flag("Конфликт номеров")
